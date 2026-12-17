@@ -1,33 +1,22 @@
-from napalm import get_network_driver
+"""Compare IOS and EOS responses to get_facts."""
+
 import json
+import os
 
-cisco_ip = ["SWITCH2",
-            "SWITCH3",
-            "SWITCH4",
-            "SWITCH5",
-            ]
 
-for ip in cisco_ip:
-    print("*********************************      " + ip + "     *********************************")
-    DRV = get_network_driver('ios')
-    cisco_device = DRV(ip, 'john', 'ipvzero')
-    cisco_device.open()
+def main():
+    from napalm import get_network_driver
 
-    response = cisco_device.get_facts()
-    dump_output = json.dumps(response, indent=4)
-    print(dump_output)
+    username = os.environ["LAB_USERNAME"]
+    password = os.environ["LAB_PASSWORD"]
+    for platform, switches in [("ios", range(2, 6)), ("eos", range(6, 9))]:
+        driver = get_network_driver(platform)
+        for number in switches:
+            name = f"SWITCH{number}"
+            print(name)
+            with driver(name, username, password) as device:
+                print(json.dumps(device.get_facts(), indent=4))
 
-arista_ip = ["SWITCH6",
-             "SWITCH7",
-             "SWITCH8",
-             ]
 
-for ip in arista_ip:
-    print("**********************************     " + ip + "     ***********************************")
-    DRV = get_network_driver('eos')
-    arista_device = DRV(ip, 'john', 'ipvzero')
-    arista_device.open()
-
-    response = arista_device.get_facts()
-    dump_output = json.dumps(response, indent=4)
-    print(dump_output)
+if __name__ == "__main__":
+    main()

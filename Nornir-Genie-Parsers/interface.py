@@ -1,24 +1,42 @@
-from nornir import InitNornir
-from nornir.plugins.tasks.networking import netmiko_send_command
-from nornir.plugins.functions.text import print_result
+"""Flag cumulative broadcast counts for investigation. A count alone cannot prove a storm."""
 
-def get_facts(task):
-    r = task.run(netmiko_send_command, command_string="show interfaces", use_genie=True)
-    task.host["facts"] = r.result
-    for i in range(0,3):
-        for j in range(0,4):
-            broadcast_value = int(task.host['facts']['GigabitEthernet' + str(i) + "/" + str(j)]['counters']['in_broadcast_pkts'])
-            if broadcast_value >= 5000:
-                print("Potential broadcast storm on " + task.host.hostname + "'s GigabitEthernet" + str(i) + "/" + str(j) + " interface")
+from pathlib import Path
 
 
+def inspect_counts(interfaces):
+    if not isinstance(interfaces, dict) or not interfaces:
+        raise ValueError("Expected structured Genie interface data")
+    for name, info in interfaces.items():
+        try:
+            count = int(info["counters"]["in_broadcast_pkts"])
+        except (TypeError, KeyError, ValueError):
+            yield name, "counter unavailable"
+            continue
+        if count >= 5000:
+            yield name, f"{count} broadcasts. Compare a later sample to measure rate."
 
-def main() -> None:
-    nr = InitNornir(config_file="config.yaml")
-    result = nr.run(task=get_facts)
-    #print_result(result)
-    #import ipdb;
-    #ipdb.set_trace()
 
-if __name__ == '__main__':
+def main():
+
+    from nornir import InitNornir
+
+    if Path.cwd() != Path(__file__).resolve().parent:
+        raise SystemExit(
+            "Run from the lesson directory to select the right lab inventory."
+        )
+    with InitNornir(logging={"enabled": False}) as nr:
+        from nornir.plugins.tasks.networking import netmiko_send_command
+
+        results = nr.run(
+            task=netmiko_send_command, command_string="show interfaces", use_genie=True
+        )
+        for host, row in results.items():
+            if row.failed:
+                print(host, "collection failed")
+                continue
+            for interface, message in inspect_counts(row.result):
+                print(host, interface, message)
+
+
+if __name__ == "__main__":
     main()

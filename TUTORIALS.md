@@ -4,12 +4,29 @@ These are the scripts and playbooks I used in my [IPvZero YouTube tutorials](htt
 
 **First lab?** Follow [Introduction to Nornir](https://www.youtube.com/watch?v=NntWc-VsmZA) with [the first script](https://github.com/IPvZero/IPvZero/blob/master/nornir-video/nornir_script1.py) open. Find the three NAPALM getters for device facts, interfaces and the ARP table. Before you run it, think about which show commands you would use to collect the same information.
 
-## Before you run a lab
+## Running the refreshed Python examples
 
-- Use an isolated lab and disposable credentials. Check the inventory, addresses and commands first. Some scripts push configuration as soon as they run.
-- Start with [the environment setup walkthrough](https://www.youtube.com/watch?v=XQBZoy61j2g). Check the imports and local files in each lesson folder before installing dependencies.
-- The examples follow the versions used when I recorded the videos. Several use Nornir 2 imports such as `nornir.plugins.tasks.networking`. If you're using Nornir 3, see [Introduction to Nornir 3](https://www.youtube.com/watch?v=e-ynGenf8pk) for the newer layout.
-- Treat embedded credentials and disabled certificate or host-key checks as lab shortcuts. Use secure credential storage and verify peers outside the lab.
+Following a recording? The [original scripts](https://github.com/IPvZero/IPvZero/tree/d3fd7fcc69e98c902794b39c97c425027582fa0e) preserve the lesson as published. The revised scripts keep the filenames, but some inputs and defaults have changed.
+
+### Try the offline checks
+
+From the repository root in a Python virtual environment, run the following. These checks use sample data and temporary files. They require no network devices.
+
+```sh
+python -m pip install "PyYAML>=6"
+python test_lessons.py
+python nornir_textfile_config_video/test_inventory.py
+python nornir_textfile_config_video/generate_hosts.py
+```
+
+### Before connecting to a lab
+
+- Work in a disposable lab copy. Review all addresses, credentials and configuration files. Keep your own secrets and output files out of Git. The original YAML and command files can contain lab credentials.
+- Run scripts from their own lesson directory. Nornir examples follow the **Nornir 2.5** API. Use a compatible isolated environment with the relevant drivers and parsers. These examples use the built-in simple inventory with local `hosts.yaml`, `groups.yaml` and optional `defaults.yaml`. They ignore the old absolute paths in `config.yaml`. Bring your own inventory for `nornir_archive_multiple`.
+- Configuration examples require **`--apply`** to push changes. Without it, the OSPF checks and switchport description examples still read from devices. The text-file examples list selected hosts and the input file. Inspect that file yourself. Applying changes can replace descriptions or change routing across the lab.
+- NAPALM and Netmiko use `LAB_USERNAME` and `LAB_PASSWORD`. Netmiko also accepts `LAB_ENABLE_SECRET`. Confirm SWITCH2–SWITCH8 and R1–R8 resolve to your lab. The two BGP examples use `LAB_BGP_KEY` only when applying. Their plans assume the original R1–R8 or R1–R50 topology and a common AS.
+- The Genie testbed generator prints placeholder credentials. Replace them locally. The two debugger lessons stop at a Python breakpoint so you can inspect `results`.
+- Reports and backups use timestamped names. Protect the captured configurations as you would the device credentials. The broadcast lessons flag cumulative counters. Compare samples over time before inferring a storm.
 
 ## Find a lesson
 
@@ -36,7 +53,7 @@ The tables below pair videos with the code linked in their descriptions. Use Git
 | [OSPF and iBGP](https://www.youtube.com/watch?v=whNgQRBGVTs) | Follow the routing deployment across the lab topology. | [Folder](https://github.com/IPvZero/IPvZero/tree/master/Nornir-BGP-OSPF) |
 | [Over 1,200 iBGP peerings](https://www.youtube.com/watch?v=cB4loHBoufw) | Explore how the same workflow scales to a large peer mesh. | [Folder](https://github.com/IPvZero/IPvZero/tree/master/1255_BGP_Peerings) |
 
-**Text-file lab:** The archived `generate_hosts.py` helper has a missing closing parenthesis on line 4. Use `for i in range(1, 11):` in your local copy.
+**Text-file lab:** Run `python generate_hosts.py > hosts.yaml` in a fresh copy of the lesson directory. Replace the documentation addresses with lab addresses and supply local credentials. Review the SNMP, NTP and logging settings in `config_textfile` before applying.
 
 ### Test connectivity and keep records
 

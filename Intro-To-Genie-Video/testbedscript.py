@@ -1,28 +1,37 @@
-# Python Script to Generate a Genie Testbed file for IOS VIRL images
-# Substitute your own username and password
-# Modify IP addresses and loop range as required
+"""Generate a ten-router IOSv testbed with placeholder credentials."""
 
-print("---")
-print("testbed:")
-print("\n  credentials:")
-print("    default:")
-print("      username: \"john\"")
-print("      password: \"cisco\"")
+import sys
 
-print("\ndevices:")
+import yaml
 
-for i in range(1, 11):
-  print("  R" + str(i) + ":")
-  print("    alias: R" + str(i))
-  print("    os: ios")
-  print("    type: IOSv")
-  print("    connections:")
 
-  print("\n      defaults:")
-  print("        class: unicon.Unicon")
-  print("      console:")
-  print("        protocol: ssh")
-  print("        ip: 192.168.10." + str(i))
-  print("\n    custom:")
-  print("      abstraction:")
-  print("         order: [os, type]\n")
+def build_testbed():
+    devices = {}
+    for i in range(1, 11):
+        name = f"R{i}"
+        devices[name] = {
+            "alias": name,
+            "os": "ios",
+            "type": "IOSv",
+            "connections": {
+                "defaults": {"class": "unicon.Unicon"},
+                "console": {"protocol": "ssh", "ip": f"192.0.2.{i}"},
+            },
+            "custom": {"abstraction": {"order": ["os", "type"]}},
+        }
+    return {
+        "testbed": {
+            "credentials": {
+                "default": {"username": "REPLACE_ME", "password": "REPLACE_ME"}
+            }
+        },
+        "devices": devices,
+    }
+
+
+def main():
+    yaml.safe_dump(build_testbed(), sys.stdout, explicit_start=True, sort_keys=False)
+
+
+if __name__ == "__main__":
+    main()

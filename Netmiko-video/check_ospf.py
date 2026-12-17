@@ -1,62 +1,62 @@
-from netmiko import ConnectHandler
-import colorama
-from colorama import Fore, Style
+"""Check IOS OSPF and optionally enable area 0 on every interface."""
+
+import argparse
+import os
+import re
 
 
-devices = '''
-R1
-R2
-R3
-R4
-R5
-R6
-R7
-R8
-'''.strip().splitlines()
+def apply_requested():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--apply", action="store_true", help="Send changes to the lab devices"
+    )
+    return parser.parse_args().apply
 
-device_type = 'cisco_ios'
-username = 'john'
-password = 'cisco'
-verbose = True
 
-for device in devices:
-        print(Fore.MAGENTA + "#" * 70)
-        print(" " * 18 + " Connecting to Device: " + device)
-        print(Fore.MAGENTA + "#" * 70)
-        print(Style.RESET_ALL)
-        net_connect = ConnectHandler(ip=device, device_type=device_type, username=username, password=password)
-        prompter = net_connect.find_prompt()
-        if '>' in prompter:
-                net_connect.enable()
+COMMANDS = ["router ospf 1", "network 0.0.0.0 255.255.255.255 area 0"]
 
-        output = net_connect.send_command('show run | sec ospf')
-        ospf_commands = ['router ospf 1', 'net 0.0.0.0 255.255.255.255 area 0']
-        if not 'router ospf' in output:
-            print("\n")
-            print("~" * 70)
-            print(' ' * 15 + Fore.WHITE + 'OSPF is ' + Fore.RED + 'not' + Fore.WHITE + ' enabled on device: ' + device +'!' + Style.RESET_ALL)
-            print("~" * 70)
-            print("\n")
-            answer = input('Would you like you enable default OSPF settings on: ' + device + ' <y/n> ')
-            if answer == 'y':
-                output = net_connect.send_config_set(ospf_commands)
-                print(output)
-                print("\n")
-                print("+" * 70)
-                print(' ' * 20 + Fore.GREEN + 'OSPF is now configured!' + Style.RESET_ALL)
-                print("+" * 70)
-                print("\n")
-            else:
-                print("\n")
-                print("-" * 70)
-                print(' ' * 15 + Fore.RED + 'No OSPF configurations have been made!' + Style.RESET_ALL)
-                print("-" * 70)
-                print("\n")
 
-        else:
-            print("\n")
-            print(Fore.YELLOW + "+" * 70)
-            print( " " * 10 + " OSPF is already configured on device: " + device + "!")
-            print("+" * 70)
-            print("\n")
-            print(Style.RESET_ALL)
+def has_ospf(config):
+    if (
+        not config.strip()
+        or re.search(r"(?m)^\s*%", config)
+        or not config.rstrip().endswith("\nend")
+    ):
+        raise ValueError("Cannot confirm running configuration")
+    return bool(re.search(r"(?m)^router ospf\s+\d+", config))
+
+
+def main():
+    apply = apply_requested()
+    from netmiko import ConnectHandler
+
+    for number in range(1, 9):
+        name = f"R{number}"
+        with ConnectHandler(
+            host=name,
+            device_type="cisco_ios",
+            username=os.environ["LAB_USERNAME"],
+            password=os.environ["LAB_PASSWORD"],
+            secret=os.getenv("LAB_ENABLE_SECRET", ""),
+        ) as conn:
+            if not conn.check_enable_mode():
+                conn.enable()
+            if has_ospf(conn.send_command("show running-config")):
+                print(name, "already has an OSPF process")
+                continue
+            print(name, COMMANDS)
+            if (
+                apply
+                and input(f"Enable OSPF on all interfaces of {name}? [y/N] ")
+                .strip()
+                .lower()
+                == "y"
+            ):
+                print(conn.send_config_set(COMMANDS))
+                if not has_ospf(conn.send_command("show running-config")):
+                    raise RuntimeError(f"{name}: OSPF process not found after change")
+                print(name, "OSPF process found. Check neighbours separately.")
+
+
+if __name__ == "__main__":
+    main()

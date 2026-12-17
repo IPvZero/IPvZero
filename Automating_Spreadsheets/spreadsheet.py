@@ -1,33 +1,59 @@
-from nornir import InitNornir
-from nornir.plugins.tasks.networking import netmiko_send_command
-from nornir.plugins.functions.text import print_result
+"""Write a single CSV report after all workers have finished."""
+
 import csv
+from datetime import datetime
+from pathlib import Path
+
+FIELDS = (
+    "hostname",
+    "chassis_sn",
+    "number_of_intfs",
+    "system_image",
+    "image_type",
+    "os",
+    "uptime",
+    "version",
+    "compiled_date",
+)
 
 
-def dev_info(task):
-    r = task.run(netmiko_send_command, command_string="show version", use_genie=True)
-    task.host["facts"] = r.result
-    serial = task.host['facts']['version']['chassis_sn']
-    hoster = task.host['facts']['version']['hostname']
-    interno = task.host['facts']['version']['number_of_intfs']
-    image = task.host['facts']['version']['system_image']
-    im_type = task.host['facts']['version']['image_type']
-    operating = task.host['facts']['version']['os']
-    up = task.host['facts']['version']['uptime']
-    ver = task.host['facts']['version']['version']
-    created = task.host['facts']['version']['compiled_date']
+def export(results, path):
+    with open(path, "x", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["device", "status", *FIELDS])
+        for name, row in sorted(results.items()):
+            data = row.result if not row.failed and isinstance(row.result, dict) else {}
+            info = data.get("version")
+            if not isinstance(info, dict):
+                info = {}
+            status = (
+                "failed"
+                if row.failed
+                else "complete"
+                if all(k in info for k in FIELDS)
+                else "incomplete"
+            )
+            writer.writerow([name, status, *(info.get(k, "") for k in FIELDS)])
 
-    with open('devicereport.csv', 'a') as csvfile:
-        writer = csv.writer(csvfile)
-        csvdata = ('IPvZero', task.host.hostname, hoster, serial,
-                interno, image, im_type, operating, up, ver, created)
-        writer.writerow(csvdata)
+
+def main():
+
+    from nornir import InitNornir
+
+    if Path.cwd() != Path(__file__).resolve().parent:
+        raise SystemExit(
+            "Run from the lesson directory to select the right lab inventory."
+        )
+    with InitNornir(logging={"enabled": False}) as nr:
+        from nornir.plugins.tasks.networking import netmiko_send_command
+
+        results = nr.run(
+            task=netmiko_send_command, command_string="show version", use_genie=True
+        )
+        path = datetime.now().strftime("devicereport-%Y%m%d-%H%M%S-%f.csv")
+        export(results, path)
+        print(path)
 
 
-def main() -> None:
-    nr = InitNornir()
-    result = nr.run(task=dev_info)
-    print_result(result)
-
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

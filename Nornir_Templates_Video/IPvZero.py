@@ -1,26 +1,47 @@
-from nornir import InitNornir
-from nornir.plugins.tasks import networking, text
-from nornir.plugins.functions.text import print_title, print_result
+"""Render EIGRP locally before deploying with NAPALM."""
 
-nr = InitNornir(config_file="config.yaml", dry_run=True)
+import argparse
+from pathlib import Path
 
-def basic_configuration(task):
-    # Transform inventory data to configuration via a template file
-    r = task.run(task=text.template_file,
-                 name="EIGRP Configuration",
-                 template="eigrp.j2",
-                 path=f"templates/{task.host['vendor']}")
 
-    # Save the compiled configuration into a host variable
-    task.host["config"] = r.result
+def apply_requested():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--apply", action="store_true", help="Send changes to the lab devices"
+    )
+    return parser.parse_args().apply
 
-    # Deploy that configuration to the device using NAPALM
-    task.run(task=networking.napalm_configure,
-             name="Loading Configuration on the device",
-             replace=False,
-             configuration=task.host["config"])
 
-nr.data.dry_run = False
-print_title("Runbook to configure the network")
-result = nr.run(task=basic_configuration)
-print_result(result)
+def basic_configuration(task, apply):
+    from nornir.plugins.tasks import networking, text
+
+    rendered = task.run(
+        task=text.template_file,
+        template="eigrp.j2",
+        path=f"templates/{task.host['vendor']}",
+    )
+    if apply:
+        task.run(
+            task=networking.napalm_configure,
+            replace=False,
+            configuration=rendered.result,
+        )
+    return rendered.result
+
+
+def main():
+    apply = apply_requested()
+
+    from nornir import InitNornir
+    from nornir.plugins.functions.text import print_result
+
+    if Path.cwd() != Path(__file__).resolve().parent:
+        raise SystemExit(
+            "Run from the lesson directory to select the right lab inventory."
+        )
+    with InitNornir(logging={"enabled": False}) as nr:
+        print_result(nr.run(task=basic_configuration, apply=apply))
+
+
+if __name__ == "__main__":
+    main()

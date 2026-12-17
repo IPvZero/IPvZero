@@ -1,16 +1,48 @@
-from nornir import InitNornir
-from nornir.plugins.functions.text import print_result, print_title
-from nornir.plugins.tasks.networking import netmiko_send_config, netmiko_send_command
+"""Select lab devices before deploying a text configuration."""
 
-nr = InitNornir(
-    config_file="config.yaml", dry_run=True
-)
+import argparse
+from pathlib import Path
 
-def base(ipvzero):
-    ipvzero.run(task=netmiko_send_config, config_file= "secure-copy")
-    ipvzero.run(task=netmiko_send_command, command_string = "show run | sec ip scp")
 
-results = nr.run(task = base)
+def apply_requested():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--apply", action="store_true", help="Send changes to the lab devices"
+    )
+    return parser.parse_args().apply
 
-print_title("ENABLING SECURE COPY FOR NAPALM")
-print_result(results)
+
+CONFIG = Path("secure-copy")
+
+
+def configure(task):
+    from nornir.plugins.tasks.networking import (
+        netmiko_send_command,
+        netmiko_send_config,
+    )
+
+    task.run(task=netmiko_send_config, config_file=str(CONFIG))
+    task.run(task=netmiko_send_command, command_string="show run | sec ip scp")
+
+
+def main():
+    apply = apply_requested()
+
+    from nornir import InitNornir
+    from nornir.plugins.functions.text import print_result
+
+    if Path.cwd() != Path(__file__).resolve().parent:
+        raise SystemExit(
+            "Run from the lesson directory to select the right lab inventory."
+        )
+    with InitNornir(logging={"enabled": False}) as nr:
+        targets = nr
+        print("Targets:", list(targets.inventory.hosts))
+        if not apply:
+            print("Inspect", CONFIG.resolve(), "before using --apply")
+            return
+        print_result(targets.run(task=configure))
+
+
+if __name__ == "__main__":
+    main()

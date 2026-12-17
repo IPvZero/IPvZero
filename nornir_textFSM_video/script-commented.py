@@ -1,41 +1,76 @@
-from nornir import InitNornir
-from nornir.plugins.tasks.networking import netmiko_send_command
-from nornir.plugins.functions.text import print_result
-from nornir.plugins.tasks.networking import netmiko_send_config
+"""Preview replacement descriptions for up to eight ports."""
 
-def get_facts(task):
+import argparse
+import re
+from pathlib import Path
 
-    # use Netmiko to poll devices for switchport infomation, and return structured response with textFSM
-    r = task.run(netmiko_send_command, command_string="show interface switchport", use_textfsm=True)
-    # save the result of the Show Command under the dict key "facts" so we can access the structered results for parsing
-    task.host["facts"] = r.result
-    # create For loop to be able to parse out information for each interface of the device
-    for x in range(0,8):
-        # define the commands to be sent when a Trunk interface is detected
-        trunk_commands = ['interface ' + task.host['facts'][x]['interface'], 'description This is a TRUNK link']
-        # define the commands to be sent when an Access interface is detected
-        access_commands = ['interface ' + task.host['facts'][x]['interface'], 'description Access port connected to VLAN ' +
-                task.host['facts'][x]['access_vlan']]
-        # define the commands to be sent when a shutlink interface is detected
-        shut_commands = ['interface ' + task.host['facts'][x]['interface'], 'description This link is Shutdown']
-        # Condition 1: If the word "trunk" is in the targeted key-pair value output, use Netmiko to send the trunk_commands
-        if "trunk" in task.host['facts'][x]['admin_mode']:
-            trunk_description = task.run(netmiko_send_config, config_commands = trunk_commands)
-        # Condition 2: if the word "access" is in the targeted key-pair value output, use Netmiko to send the access_commands
-        elif "access" in task.host['facts'][x]['admin_mode']:
-            access_description = task.run(netmiko_send_config, config_commands = access_commands)
-        # Condition 3: if the word "down" is in the targeted key-pair value output, use Netmiko to send the shut_commands
-        elif "down" in task.host['facts'][x]['mode']:
-            shut_description = task.run(netmiko_send_config, config_commands = shut_commands)
 
-# Call the get_facts function and print the results of the script
-def main() -> None:
-    nr = InitNornir(config_file="config.yaml")
-    result = nr.run(task=get_facts)
-    print_result(result)
-    #import ipdb;
-    #ipdb.set_trace()
+def apply_requested():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--apply", action="store_true", help="Send changes to the lab devices"
+    )
+    return parser.parse_args().apply
 
-# Python good practices
-if __name__ == '__main__':
+
+def describe(rows):
+    if not isinstance(rows, list):
+        raise TypeError("TextFSM did not return a list of switchports")
+    # The lesson targets the first eight ports only.
+    for row in rows[:8]:
+        port = row["interface"]
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9/.-]*", port):
+            raise ValueError("Unexpected interface name")
+        # Administrative mode tells us how a port was configured.
+        mode = row.get("admin_mode", "").lower()
+        if "trunk" in mode:
+            description = "This is a TRUNK link"
+        elif "access" in mode:
+            vlan = str(row["access_vlan"])
+            if not vlan.isdigit():
+                raise ValueError("Expected numeric access VLAN")
+            description = f"Access port connected to VLAN {vlan}"
+        elif "down" in row.get("mode", "").lower():
+            description = "Link down"
+        else:
+            continue
+        # Enter interface mode before changing its description.
+        yield [f"interface {port}", f"description {description}"]
+
+
+def update(task, apply):
+    from nornir.plugins.tasks.networking import (
+        netmiko_send_command,
+        netmiko_send_config,
+    )
+
+    result = task.run(
+        task=netmiko_send_command,
+        command_string="show interface switchport",
+        use_textfsm=True,
+    )
+    # Build the whole device plan before sending the first command.
+    plan = list(describe(result.result))
+    # Reading the switchport table requires a connection even in preview mode.
+    if apply:
+        for commands in plan:
+            task.run(task=netmiko_send_config, config_commands=commands)
+    return plan
+
+
+def main():
+    apply = apply_requested()
+
+    from nornir import InitNornir
+    from nornir.plugins.functions.text import print_result
+
+    if Path.cwd() != Path(__file__).resolve().parent:
+        raise SystemExit(
+            "Run from the lesson directory to select the right lab inventory."
+        )
+    with InitNornir(logging={"enabled": False}) as nr:
+        print_result(nr.run(task=update, apply=apply))
+
+
+if __name__ == "__main__":
     main()

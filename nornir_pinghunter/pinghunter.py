@@ -1,25 +1,42 @@
-from nornir import InitNornir
-from nornir.plugins.tasks import networking
-from nornir.plugins.functions.text import print_result
-from nornir.plugins.tasks.networking import netmiko_send_command
-import colorama
-from colorama import Fore, Style
+"""Report partial loss separately from missing IOS ping results."""
 
-nr = InitNornir(config_file='config.yaml')
+import re
+from pathlib import Path
 
-print(Fore.YELLOW + "*" * 5 + " INITIALISING FULL NETWORK PING TEST " + "*" * 25 + Style.RESET_ALL)
-print("Nornir is conducting a full ping test across all nodes in the network...")
-print("< If there are no alerts: all devices have full reachability >")
-print("\n")
-for i in range(1,9):
-    target = "10.10.10." + str(i)
-    results = nr.run(netmiko_send_command, command_string="ping " + target)
-    for key in results.keys():
-        response = results[key].result
-        if not "!!!" in response:
-            print(Fore.CYAN + "-" * 40 + Style.RESET_ALL)
-            print(Fore.RED + "ALERT: " + Style.RESET_ALL + key + " cannot ping " + target)
-            print(Fore.CYAN + "-" * 40 + Style.RESET_ALL)
 
-print("\n")
-print("*" * 5 + Fore.GREEN + " TESTS COMPLETE " + Style.RESET_ALL + "*" * 46)
+def ping_status(output):
+    match = re.search(r"Success rate is (\d+) percent", str(output))
+    if not match or int(match[1]) > 100:
+        return "unknown"
+    percent = int(match[1])
+    return (
+        "reachable"
+        if percent == 100
+        else "no replies"
+        if percent == 0
+        else f"partial ({percent}%)"
+    )
+
+
+def main():
+
+    from nornir import InitNornir
+
+    if Path.cwd() != Path(__file__).resolve().parent:
+        raise SystemExit(
+            "Run from the lesson directory to select the right lab inventory."
+        )
+    with InitNornir(logging={"enabled": False}) as nr:
+        from nornir.plugins.tasks.networking import netmiko_send_command
+
+        for i in range(1, 9):
+            target = f"10.10.10.{i}"
+            results = nr.run(task=netmiko_send_command, command_string=f"ping {target}")
+            for host in nr.inventory.hosts:
+                row = results.get(host)
+                status = "unknown" if not row or row.failed else ping_status(row.result)
+                print(host, target, status)
+
+
+if __name__ == "__main__":
+    main()

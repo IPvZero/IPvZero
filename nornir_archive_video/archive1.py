@@ -1,28 +1,48 @@
-from nornir import InitNornir
-from nornir.plugins.tasks import networking
-from nornir.plugins.functions.text import print_result
-from nornir.plugins.tasks.files import write_file
-from datetime import date
-import pathlib
+"""Archive lab output in a new timestamped file per run."""
 
-def backup_configurations(task):
-    config_dir = "config-archive"
-    device_dir = config_dir + "/" + task.host.name
-    pathlib.Path(config_dir).mkdir(exist_ok=True)
-    pathlib.Path(device_dir).mkdir(exist_ok=True)
-    r = task.run(task=networking.napalm_get, getters=["config"])
-    task.run(
-        task=write_file,
-        content=r.result["config"]["running"],
-        filename=f"" + str(device_dir) + "/" + str(date.today()) + ".txt",
-    )
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
 
 
-nr = InitNornir(config_file="config.yaml")
+def save(host, stamp, command, content):
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", host):
+        raise ValueError("Invalid archive hostname")
+    path = Path("config-archive") / host / f"{stamp}.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(
+        path,
+        "x",
+        encoding="utf-8",
+        opener=lambda name, flags: os.open(name, flags, 0o600),
+    ) as stream:
+        stream.write(content)
+    return path
 
 
-result = nr.run(
-    name="Creating Backup Archive", task=backup_configurations
-)
+def backup(task, stamp):
+    from nornir.plugins.tasks.networking import napalm_get
 
-print_result(result)
+    response = task.run(task=napalm_get, getters=["config"])
+    save(task.host.name, stamp, "running", response.result["config"]["running"])
+
+
+def main():
+
+    from nornir import InitNornir
+
+    if Path.cwd() != Path(__file__).resolve().parent:
+        raise SystemExit(
+            "Run from the lesson directory to select the right lab inventory."
+        )
+    with InitNornir(logging={"enabled": False}) as nr:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+        results = nr.run(task=backup, stamp=stamp)
+        if results.failed:
+            raise SystemExit("Backup failed on " + ", ".join(results.failed_hosts))
+        print("Saved under config-archive", stamp)
+
+
+if __name__ == "__main__":
+    main()

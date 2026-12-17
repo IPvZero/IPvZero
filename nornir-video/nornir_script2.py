@@ -1,25 +1,33 @@
-from nornir import InitNornir
-from nornir.plugins.tasks.networking import netmiko_send_command
-from nornir.plugins.functions.text import print_result
-import colorama
-from colorama import Fore, Style
+"""Run a comma-separated list of show commands."""
 
-print("\n")
-print(Fore.YELLOW + "#" * 70 + Style.RESET_ALL)
-print(" " * 20 + "Welcome to " + Fore.RED + "Nornir!" + Style.RESET_ALL)
-print(" " * 15 + "This is a Dynamic script!")
-print("\n Please enter the commands you wish to execute, separated by commas")
-print("Example: " + Fore.GREEN + "< show ip int brief, show ip route, show version >")
-print(Fore.YELLOW + "#" * 70 + Style.RESET_ALL)
-commands = input ("\nEnter Commands: ")
-cmds = commands.split(",")
+from pathlib import Path
 
-for cmd in cmds:
-    nr = InitNornir()
 
-    result = nr.run(
-        task=netmiko_send_command,
-        command_string=cmd
+def parse_commands(raw):
+    commands = [c.strip() for c in raw.split(",") if c.strip()]
+    if not commands or any(
+        not c.lower().startswith("show ") or not c.isprintable() or "|" in c
+        for c in commands
+    ):
+        raise ValueError("Enter show commands separated by commas")
+    return commands
+
+
+def main():
+
+    from nornir import InitNornir
+    from nornir.plugins.functions.text import print_result
+
+    if Path.cwd() != Path(__file__).resolve().parent:
+        raise SystemExit(
+            "Run from the lesson directory to select the right lab inventory."
         )
+    with InitNornir(logging={"enabled": False}) as nr:
+        from nornir.plugins.tasks.networking import netmiko_send_command
 
-    print_result(result)
+        for command in parse_commands(input("Show commands, separated by commas: ")):
+            print_result(nr.run(task=netmiko_send_command, command_string=command))
+
+
+if __name__ == "__main__":
+    main()
